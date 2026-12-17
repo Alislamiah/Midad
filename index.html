@@ -610,6 +610,71 @@
       ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
       : null;
 
+    // === جسر تسجيل الدخول لشركاء Alislamiah (auth_bridge=1) ===
+    (function midadAuthBridge() {
+      try {
+        const params = new URLSearchParams(location.search);
+        if (params.get("auth_bridge") !== "1") return;
+
+        const allowedOrigins = [
+          "https://alislamiah.github.io",
+          "https://Alislamiah.github.io",
+          "https://mohamedmadoui5195.github.io",
+          "http://localhost",
+          "http://127.0.0.1"
+        ];
+
+        function postToOpener(payload) {
+          if (!window.opener) return;
+          // أرسل للأصول المعروفة + origin الحالي للمرونة
+          const targets = new Set(allowedOrigins);
+          try { if (document.referrer) targets.add(new URL(document.referrer).origin); } catch (_) {}
+          targets.forEach(origin => {
+            try { window.opener.postMessage({ type: "midad-auth", ...payload }, origin); } catch (_) {}
+          });
+          // احتياطي
+          try { window.opener.postMessage({ type: "midad-auth", ...payload }, "*"); } catch (_) {}
+        }
+
+        async function run() {
+          if (!supabaseClient) {
+            postToOpener({ ok: false, error: "supabase_not_configured" });
+            setTimeout(() => { try { window.close(); } catch (_) {} }, 400);
+            return;
+          }
+          try {
+            const { data, error } = await supabaseClient.auth.getSession();
+            if (error) throw error;
+            const session = data && data.session;
+            if (!session || !session.user) {
+              postToOpener({ ok: false, error: "no_session" });
+            } else {
+              postToOpener({
+                ok: true,
+                access_token: session.access_token,
+                refresh_token: session.refresh_token,
+                user: {
+                  id: session.user.id,
+                  email: session.user.email || "",
+                  user_metadata: session.user.user_metadata || {}
+                }
+              });
+            }
+          } catch (e) {
+            postToOpener({ ok: false, error: (e && e.message) || "bridge_error" });
+          }
+          setTimeout(() => { try { window.close(); } catch (_) {} }, 500);
+        }
+
+        run();
+      } catch (e) {
+        try {
+          if (window.opener) window.opener.postMessage({ type: "midad-auth", ok: false, error: "bridge_crash" }, "*");
+        } catch (_) {}
+      }
+    })();
+
+
     const chips = [...document.querySelectorAll(".filter-chip")];
     const cards = [...document.querySelectorAll(".tool-card")];
     const search = document.querySelector("#tool-search");
